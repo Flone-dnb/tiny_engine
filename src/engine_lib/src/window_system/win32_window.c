@@ -191,6 +191,10 @@ wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
                         (te_win32_window*)prv_os_window_get_impl(os_window);
                     int x, y, diff_x, diff_y;
 
+                    if (!win32_window->has_focus) {
+                        break;
+                    }
+
                     x = LOWORD(lparam);
                     y = HIWORD(lparam);
 
@@ -301,6 +305,11 @@ wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
                 case WM_SETFOCUS: {
                     te_win32_window* win32_window =
                         (te_win32_window*)prv_os_window_get_impl(os_window);
+
+                    if (win32_window->capture_mouse) {
+                        win32_window_capture_mouse_cursor(os_window, true);
+                    }
+
                     win32_window->has_focus = true;
                     callbacks->on_received_focus(os_window);
                     break;
@@ -310,6 +319,12 @@ wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
                         (te_win32_window*)prv_os_window_get_impl(os_window);
                     win32_window->has_focus = false;
                     callbacks->on_lost_focus(os_window);
+
+                    if (win32_window->capture_mouse) {
+                        /* remove mouse capture on losing focus but restore it back when will get focus */
+                        win32_window_capture_mouse_cursor(os_window, false);
+                        win32_window->capture_mouse = true;
+                    }
                     break;
                 }
                 case WM_SIZE: {
@@ -357,10 +372,18 @@ wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
                     break;
                 }
 #endif
+                case WM_SYSKEYDOWN: {
+                    BOOL alt_down = (lparam & (1 << 29)) != 0;
+                    if (wparam == VK_F4 && alt_down) {
+                        PostMessageA(hwnd, WM_CLOSE, 0, 0);
+                        return 0;
+                    }
+                    break;
+                }
                 case WM_CLOSE: {
                     os_window_close(os_window);
                     PostQuitMessage(0);
-                    return 0;
+                    break;
                 }
             }
         }
@@ -547,9 +570,7 @@ win32_window_create(te_os_window* os_window, const char* title) {
     }
 
     SetWindowLongPtr(win32_window->hwnd, GWLP_USERDATA, (LONG_PTR)os_window);
-    SetWindowPos(
-        win32_window->hwnd, HWND_TOP, 0, 0, screen_w, screen_h,
-        SWP_FRAMECHANGED | SWP_NOACTIVATE);
+    SetWindowPos(win32_window->hwnd, HWND_TOP, 0, 0, screen_w, screen_h, SWP_FRAMECHANGED);
     ShowWindow(win32_window->hwnd, SW_SHOWMAXIMIZED);
     SetForegroundWindow(win32_window->hwnd);
 
@@ -857,9 +878,8 @@ win32_window_capture_mouse_cursor(te_os_window* os_window, bool capture) {
 #endif
     te_win32_window* win32_window = prv_os_window_get_impl(os_window);
 
-    if (win32_window->capture_mouse == capture) {
-        return;
-    }
+    /* note: don't check if capture is the same as we have,
+     * we call this function from msg loop internally */
 
     win32_window->capture_mouse = capture;
 
