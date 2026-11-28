@@ -619,7 +619,7 @@ world_save_to_file(te_world* world, const char* relative_path, bool write_light_
         }
     }
 
-    config = config_create(NULL);
+    config = config_create();
 
     if (write_light_params) {
         te_light_params* light_params =
@@ -705,7 +705,7 @@ world_save_to_file(te_world* world, const char* relative_path, bool write_light_
         }
     }
 
-    config_save(config, relative_path, false);
+    config_save(config, relative_path, true, false);
     config_destroy(config);
 }
 
@@ -791,7 +791,7 @@ world_add_from_file_with_offset(
     const te_type_info* model_type_info = type_database_get_type_info(model_get_type_id());
     const te_type_info* camera_type_info = type_database_get_type_info(camera_get_type_id());
 
-    te_config* config = config_create(relative_path);
+    te_config* config = config_load(relative_path, true);
 
     const unsigned int section_count = config_get_section_count(config);
     unsigned int section_idx = 0;

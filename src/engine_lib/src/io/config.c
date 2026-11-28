@@ -6,6 +6,7 @@
 #include <string.h>
 #include <io/filesystem.h>
 #include <io/log.h>
+#include <io/paths.h>
 #include <misc/globals.h>
 
 static const unsigned int init_section_item_array_size = 16;
@@ -129,10 +130,15 @@ struct te_config {
     unsigned int bool_array_size;
 };
 
-static void prv_config_load(te_config* config, const char* relative_path);
+static void prv_config_load(te_config* config, const char* relative_path, bool is_relative_res);
 
 te_config*
-config_create(const char* opt_relative_path_to_load) {
+config_create(void) {
+    return config_load(NULL, true);
+}
+
+te_config*
+config_load(const char* relative_path_to_load, bool is_relative_res) {
     te_config* config = malloc(sizeof(te_config));
 
     config->section_count = 0;
@@ -153,8 +159,8 @@ config_create(const char* opt_relative_path_to_load) {
     config->strings = malloc(sizeof(char*) * config->string_array_size);
     config->bools = malloc(sizeof(bool) * config->bool_array_size);
 
-    if (opt_relative_path_to_load != NULL) {
-        prv_config_load(config, opt_relative_path_to_load);
+    if (relative_path_to_load != NULL) {
+        prv_config_load(config, relative_path_to_load, is_relative_res);
     }
 
     return config;
@@ -841,7 +847,8 @@ config_section_get_string_array(
 }
 
 void
-config_save(te_config* config, const char* relative_path, bool create_backup) {
+config_save(
+    te_config* config, const char* relative_path, bool is_relative_res, bool create_backup) {
     unsigned int path_len;
     char* path_to_config;
     char* path_to_bak;
@@ -860,7 +867,13 @@ config_save(te_config* config, const char* relative_path, bool create_backup) {
         return;
     }
 
-    path_to_config = filesystem_prepend_res_to_path(relative_path, &path_len);
+    if (is_relative_res) {
+        path_to_config = filesystem_prepend_res_to_path(relative_path, &path_len);
+    } else {
+        path_to_config =
+            filesystem_append_path(paths_get_config_dir(), 0, relative_path, 0, &path_len);
+    }
+    filesystem_ensure_dirs_exist(path_to_config);
 
     path_to_bak = malloc(sizeof(char) * (path_len + 4 + 1));
     memcpy(path_to_bak, path_to_config, sizeof(char) * path_len);
@@ -981,7 +994,7 @@ config_save(te_config* config, const char* relative_path, bool create_backup) {
 }
 
 static void
-prv_config_load(te_config* config, const char* relative_path) {
+prv_config_load(te_config* config, const char* relative_path, bool is_relative_res) {
     char* line = NULL;
     char** strings;
     float* floats;
@@ -1004,7 +1017,12 @@ prv_config_load(te_config* config, const char* relative_path) {
     bool is_array;
     bool is_float;
 
-    path_to_config = filesystem_prepend_res_to_path(relative_path, &path_len);
+    if (is_relative_res) {
+        path_to_config = filesystem_prepend_res_to_path(relative_path, &path_len);
+    } else {
+        path_to_config = filesystem_append_path(
+            paths_get_config_dir(), 0, relative_path, 0, &path_len);
+    }
 
     fp = fopen(path_to_config, "r");
     if (fp == NULL) {

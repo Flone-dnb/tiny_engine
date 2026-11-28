@@ -227,7 +227,7 @@ model_create(void) {
 
 te_model*
 model_create_from_file(const char* relative_path) {
-    te_config* config = config_create(relative_path);
+    te_config* config = config_load(relative_path, true);
 
     const unsigned int section_count = config_get_section_count(config);
     unsigned int section_idx = 0;

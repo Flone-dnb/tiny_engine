@@ -183,7 +183,7 @@ prv_scene_animation_create(te_world* world, const char* relative_path_to_load) {
         memcpy(scene_animation->relative_path, relative_path_to_load, sizeof(char) * path_len);
         scene_animation->relative_path[path_len] = 0;
 
-        config = config_create(relative_path_to_load);
+        config = config_load(relative_path_to_load, true);
         section_count = config_get_section_count(config);
 
         section_idx = 0;
@@ -436,7 +436,7 @@ scene_animation_save(te_scene_animation* scene_animation, const char* relative_p
         scene_animation->relative_path[len] = 0;
     }
 
-    config = config_create(NULL);
+    config = config_create();
     section_idx = config_create_section(config, "scene_animation");
     config_section_set_uint(
         config, section_idx, "object_count", scene_animation->animated_object_count);
@@ -529,7 +529,7 @@ scene_animation_save(te_scene_animation* scene_animation, const char* relative_p
         SAVE_VEC_VARS_TO_CONFIG(4)
     }
 
-    config_save(config, relative_path, false);
+    config_save(config, relative_path, true, false);
     config_destroy(config);
 }
 

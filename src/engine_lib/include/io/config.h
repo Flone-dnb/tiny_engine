@@ -9,10 +9,10 @@
 
 typedef struct te_config te_config;
 
-/* Creates a new empty config. Specify NULL as path to create a new config, otherwise
- * specify a path to the file (relative to the "res" directory) to load.
- * Returned pointer must be later destroyed using @ref config_destroy. */
-te_config* config_create(const char* opt_relative_path_to_load);
+te_config* config_create(void);
+/* Specify `true` as @ref is_relative_res if the specified path is relative to the `res` directory,
+ * `false` if the path is relative to the user config directory (see `paths.h`). */
+te_config* config_load(const char* relative_path_to_load, bool is_relative_res);
 void config_destroy(te_config* config);
 
 /* Creates a new section in the specified config file.
@@ -69,5 +69,8 @@ float* config_section_get_float_array(
 char** config_section_get_string_array(
     te_config* config, unsigned int section_idx, const char* key, unsigned int* value_count);
 
-/* Serializes the config to the specified path relative to the "res" directory. */
-void config_save(te_config* config, const char* relative_path, bool create_backup);
+/* Serializes the config to the specified path relative to the "res" directory.
+ * Specify `true` as @ref is_relative_res if the specified path is relative to the `res` directory,
+ * `false` if the path is relative to the user config directory (see `paths.h`). */
+void config_save(
+    te_config* config, const char* relative_path, bool is_relative_res, bool create_backup);
