@@ -54,6 +54,8 @@ endif
 
 The build parameters (like sources, macros, etc) are cached and in case of a rebuild the system will only recompile affected object files.
 
+After a successful build inside the build directory a `compile_commands.json` file will be generated that can be used by your LSP.
+
 # Build
 
 - compiler that supports C89/C90

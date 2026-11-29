@@ -15,9 +15,12 @@
 #include <crtdbg.h>
 #endif
 #elif defined(__linux__)
+#define _XOPEN_SOURCE 500
 #include <dirent.h>
+#include <stdlib.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <libgen.h>
 #include <sys/sendfile.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -73,6 +76,8 @@ int snprintf(char* str, size_t size, const char* format, ...);
 
 #define BUILD_FILE "build.tb"
 #define CACHED_BUILD_CONFIG_FILE ".cached_build_config.txt"
+#define COMPILE_COMMANDS_JSON "compile_commands.json"
+#define COMPILE_COMMANDS_DIR_NAME ".compile_commands"
 
 typedef struct tb_user_function {
     char* name;
@@ -209,7 +214,7 @@ static void add_function(const char* name, bool (*process)(char* args, unsigned 
 
 static tb_target_info* get_target_info(const char* name, bool create_new_if_didnt_exist);
 
-static bool build_target(tb_target_info* target);
+static bool build_target(tb_target_info* target, const char* work_dir);
 static void check_cached_build_outdated(
     tb_target_info* target, const char* target_dir, unsigned int target_dir_len,
     const char* ldflags, bool* recompile_all_sources, bool* ldflags_changed,
@@ -219,6 +224,7 @@ static bool read_line(char** lineptr, size_t* len, FILE* stream);
 static bool read_line_with_user_func(char** lineptr, size_t* len, FILE* stream);
 
 static void filesystem_create_directory(const char* path);
+static void filesystem_rename_file(const char* old_path, const char* new_path);
 static char* filesystem_append_path(
     const char* path, unsigned int path_len, const char* add, unsigned int add_len,
     unsigned int* ret_strlen);
@@ -271,6 +277,7 @@ int __cdecl crt_report_hook(int reportType, char* message, int* returnValue) {
 
 int
 main(int argc, char* argv[]) {
+    char* work_dir = NULL;
     FILE* build_file;
     unsigned int i;
 
@@ -286,6 +293,32 @@ main(int argc, char* argv[]) {
         return 1;
     }
     fclose(build_file);
+
+    /* setup working directory */
+    {
+#if defined(WIN3)
+        char* file_part = NULL;
+        DWORD buf_size = MAX_PATH + 1;
+        DWORD len;
+        work_dir = malloc(sizeof(char) * buf_size);
+        len = GetFullPathNameA(BUILD_FILE, buf_size, work_dir, &file_part);
+        if (len == 0 || len >= buf_size) {
+            printf("- failed to get full path to %s\n", BUILD_FILE);
+            return 1;
+        }
+        if (file_part != NULL) {
+            file_part[0] = 0;
+        }
+#elif defined(__linux__)
+        work_dir = malloc(sizeof(char) * (PATH_MAX + 1));
+        if (realpath(BUILD_FILE, work_dir) == NULL) {
+            return 0;
+        }
+        work_dir = dirname(work_dir);
+#else
+#error "unsupported OS"
+#endif
+    }
 
     filesystem_create_directory("build");
 
@@ -530,7 +563,7 @@ main(int argc, char* argv[]) {
         /* find requested target */
         if (config.target_to_build == NULL || strcmp(config.target_to_build, "all") == 0) {
             for (i = 0; i < target_count; i++) {
-                if (!build_target(targets[i])) {
+                if (!build_target(targets[i], work_dir)) {
                     return 1;
                 }
             }
@@ -540,7 +573,7 @@ main(int argc, char* argv[]) {
                 if (strcmp(config.target_to_build, targets[i]->name) != 0) {
                     continue;
                 }
-                if (!build_target(targets[i])) {
+                if (!build_target(targets[i], work_dir)) {
                     return 1;
                 }
                 found = true;
@@ -551,6 +584,69 @@ main(int argc, char* argv[]) {
                 return 1;
             }
         }
+    }
+
+    /* collect generated compile commands */
+    {
+        unsigned int dir_len;
+        char* out;
+        char* dir;
+        FILE* out_fp;
+
+        dir = filesystem_append_path("build", 5, COMPILE_COMMANDS_DIR_NAME, 0, &dir_len);
+        out = filesystem_append_path("build", 5, COMPILE_COMMANDS_JSON, 0, NULL);
+
+        out_fp = fopen(out, "wb");
+        if (out_fp == NULL) {
+            printf("- failed to create file %s\n", out);
+            return 1;
+        }
+
+        fwrite("[\n", 1, 2, out_fp);
+        for (i = 0; i < target_count; i++) {
+            FILE* fp;
+            char* buf;
+            unsigned long file_size;
+            char* path = filesystem_append_path_ext(
+                dir, dir_len, targets[i]->name, targets[i]->name_len, ".json", 5, NULL);
+
+            fp = fopen(path, "rb");
+            if (fp == NULL) {
+                printf("- failed to open file %s\n", path);
+                return 1;
+            }
+
+            /* get file size */
+            file_size = 0;
+            fseek(fp, 0, SEEK_END);
+            {
+                long size = ftell(fp);
+                if (size < 0) {
+                    printf("- failed to get file size %s\n", path);
+                    return false;
+                }
+                file_size = (unsigned long)size;
+            }
+            rewind(fp);
+
+            buf = malloc(sizeof(char) * (file_size + 1));
+            fread(buf, 1, file_size, fp);
+
+            if (i + 1 == target_count) {
+                /* don't add last ",\n" there should be no comma since it's the last entry */
+                file_size -= 2;
+            }
+            fwrite(buf, 1, file_size, out_fp);
+
+            free(path);
+            free(buf);
+            fclose(fp);
+        }
+        fwrite("\n]\n", 1, 3, out_fp);
+
+        free(dir);
+        free(out);
+        fclose(out_fp);
     }
 
     /* cleanup */
@@ -591,6 +687,8 @@ main(int argc, char* argv[]) {
         free(config.user_functions[i].code);
     }
     free(config.user_functions);
+
+    free(work_dir);
 
 #if defined(WIN32) && defined(DEBUG) && defined(_MSC_VER) && _MSC_VER > 1200
     printf("dumping memory leak report:\n");
@@ -1677,6 +1775,13 @@ filesystem_create_directory(const char* path) {
     mkdir(path, 0755);
 };
 
+static void
+filesystem_rename_file(const char* old_path, const char* new_path) {
+    if (rename(old_path, new_path) != 0) {
+        printf("- failed to rename file from \"%s\" to \"%s\"", old_path, new_path);
+    }
+}
+
 static char*
 filesystem_append_path(
     const char* path, unsigned int path_len, const char* add, unsigned int add_len,
@@ -2173,8 +2278,39 @@ create_link_cmd(
     }
 }
 
+static void
+escape_quotes(char** cmd) {
+    char* out = NULL;
+    unsigned int count, i, src, dst;
+    unsigned int len = strlen(*cmd);
+
+    /* count quote count */
+    count = 0;
+    for (i = 0; i < len; i++) {
+        if ((*cmd)[i] == '"') {
+            count += 1;
+        }
+    }
+    if (count == 0) {
+        return;
+    }
+
+    out = malloc(sizeof(char) * (len + count + 1));
+    for (src = 0, dst = 0; src < len; src++, dst++) {
+        if ((*cmd)[src] == '"') {
+            out[dst] = '\\';
+            dst += 1;
+        }
+        out[dst] = (*cmd)[src];
+    }
+    out[len + count] = 0;
+
+    free(*cmd);
+    (*cmd) = out;
+}
+
 static bool
-build_target(tb_target_info* target) {
+build_target(tb_target_info* target, const char* work_dir) {
     char* target_dir;
     char* ccflags;
     char* ldflags;
@@ -2220,7 +2356,7 @@ build_target(tb_target_info* target) {
             continue;
         }
         if (!target->dependencies[i]->built) {
-            if (!build_target(target->dependencies[i])) {
+            if (!build_target(target->dependencies[i], work_dir)) {
                 return false;
             }
         }
@@ -2400,12 +2536,33 @@ build_target(tb_target_info* target) {
 
     /* compile object files */
     if (target->recompile_all_sources || source_count_to_recompile > 0) {
+        FILE* compile_commands_file = NULL;
         char** sources = target->sources;
         unsigned int src_count = target->source_count;
 
-        if (sources_to_recompile > 0) {
+        if (source_count_to_recompile > 0) {
             sources = sources_to_recompile;
             src_count = source_count_to_recompile;
+        } else {
+            char* path1;
+            char* path2;
+            unsigned int path1_len;
+            path1 =
+                filesystem_append_path("build", 5, COMPILE_COMMANDS_DIR_NAME, 0, &path1_len);
+            path2 = filesystem_append_path_ext(
+                path1, path1_len, target->name, target->name_len, ".json", 5, NULL);
+
+            filesystem_ensure_dirs_exist(path2);
+            filesystem_remove_file(path2);
+
+            compile_commands_file = fopen(path2, "wb");
+            if (compile_commands_file == NULL) {
+                printf("- failed to create file %s\n", path2);
+                return false;
+            }
+            free(path1);
+            free(path2);
+            /* note: we will add [ line later when we combine all json files */
         }
         for (i = 0; i < src_count; i++) {
             char* cmd;
@@ -2435,7 +2592,19 @@ build_target(tb_target_info* target) {
                 return false;
             }
 
+            if (compile_commands_file != NULL) {
+                fwrite("    {\n", 1, 6, compile_commands_file);
+                fprintf(compile_commands_file, "        \"directory\": \"%s\",\n", work_dir);
+                fprintf(compile_commands_file, "        \"file\": \"%s\",\n", sources[i]);
+                escape_quotes(&cmd);
+                fprintf(compile_commands_file, "        \"command\": \"%s\"\n", cmd);
+                fwrite("    },\n", 1, 7, compile_commands_file);
+            }
+
             free(cmd);
+        }
+        if (compile_commands_file != NULL) {
+            fclose(compile_commands_file);
         }
     }
 
