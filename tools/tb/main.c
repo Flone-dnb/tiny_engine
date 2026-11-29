@@ -296,7 +296,7 @@ main(int argc, char* argv[]) {
 
     /* setup working directory */
     {
-#if defined(WIN3)
+#if defined(WIN32)
         char* file_part = NULL;
         DWORD buf_size = MAX_PATH + 1;
         DWORD len;
@@ -1986,11 +1986,13 @@ filesystem_does_path_exists(const char* path) {
 
 static void
 filesystem_ensure_dirs_exist(const char* file_path) {
-    const char pathSeparator = '/'; /* we convert \\ to / on windows */
-
+    char* tmp;
     char* dir_path = malloc(strlen(file_path) + 1);
 
-    char* next_sep = strchr(file_path, pathSeparator);
+    char* next_sep = strchr(file_path, '/');
+    if (next_sep == NULL) {
+        next_sep = strchr(file_path, '\\');
+    }
     while (next_sep != NULL) {
         const size_t dir_path_len = (size_t)(next_sep - file_path);
         memcpy(dir_path, file_path, dir_path_len);
@@ -2000,7 +2002,11 @@ filesystem_ensure_dirs_exist(const char* file_path) {
             mkdir(dir_path, 0755);
         }
 
-        next_sep = strchr(next_sep + 1, pathSeparator);
+        tmp = next_sep + 1;
+        next_sep = strchr(tmp, '/');
+        if (next_sep == NULL) {
+            next_sep = strchr(tmp, '\\');
+        }
     }
 
     free(dir_path);
@@ -2282,7 +2288,7 @@ static void
 escape_quotes(char** cmd) {
     char* out = NULL;
     unsigned int count, i, src, dst;
-    unsigned int len = strlen(*cmd);
+    unsigned int len = (unsigned int)strlen(*cmd);
 
     /* count quote count */
     count = 0;
