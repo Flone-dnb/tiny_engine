@@ -21,7 +21,7 @@ endif
 # more warnings
 CFLAGS += -Wall -Wextra -Werror -Wpedantic --ansi -Wconversion -Wno-unused-but-set-parameter -Wno-incompatible-function-pointer-types -Wno-incompatible-pointer-types -Wno-unused-result -Wno-unknown-warning-option
 
-CFLAGS += -D__linux__
+CFLAGS += -D__linux__ -pthread
 
 $(PROJECT_NAME): main.c
 	@mkdir -p build

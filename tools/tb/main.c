@@ -6,6 +6,7 @@
 #define NOMINMAX
 #include <direct.h>
 #include <windows.h>
+#include <process.h>
 #ifndef INVALID_FILE_ATTRIBUTES
 #define INVALID_FILE_ATTRIBUTES ((DWORD) - 1)
 #endif
@@ -21,6 +22,7 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <libgen.h>
+#include <pthread.h>
 #include <sys/sendfile.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -195,6 +197,34 @@ typedef struct tb_function {
     bool (*process)(char* args, unsigned int args_len);
 } tb_function;
 
+#if defined(WIN32)
+typedef struct tb_mutex {
+    CRITICAL_SECTION cs;
+} tb_mutex;
+#elif defined(__linux__)
+typedef struct tb_mutex {
+    pthread_mutex_t mtx;
+} tb_mutex;
+#else
+#error "unsupported OS"
+#endif
+
+#if defined(WIN32)
+typedef struct tb_thread {
+    void (*run)(void* userdata);
+    void* userdata;
+    HANDLE h;
+} tb_thread;
+#elif defined(__linux__)
+typedef struct tb_thread {
+    void (*run)(void* userdata);
+    void* userdata;
+    pthread_t t;
+} tb_thread;
+#else
+#error "unsupported OS"
+#endif
+
 static tb_config config;
 
 static tb_target_info** targets;
@@ -265,7 +295,17 @@ static bool func_create_symlink(char* text, unsigned int text_len);
 static bool func_create_function(char* text, unsigned int text_len);
 static bool func_duplicate_target(char* text, unsigned int text_len);
 
-static bool append_user_function(char* text, unsigned int text_len);
+static bool append_code_to_curr_user_func(char* text, unsigned int text_len);
+
+static tb_mutex* mutex_create(void);
+static void mutex_destroy(tb_mutex* mutex);
+static void mutex_lock(tb_mutex* mutex);
+static void mutex_unlock(tb_mutex* mutex);
+
+static tb_thread* thread_create(void (*run)(void* userdata), void* userdata);
+static void thread_destroy(tb_thread* thread);
+
+static unsigned int get_system_thread_count(void);
 
 #if defined(WIN32) && defined(DEBUG) && defined(_MSC_VER) && _MSC_VER > 1200
 int __cdecl crt_report_hook(int reportType, char* message, int* returnValue) {
@@ -468,6 +508,8 @@ main(int argc, char* argv[]) {
         printf("- building in DEBUG mode\n");
     }
 
+    printf("- system thread count: %u\n", get_system_thread_count());
+
     /* prepare default compiler flags */
     if (strcmp(config.cc, "cl.exe") == 0) {
 #define CL_CC_FLAGS "/c /D_CRT_SECURE_NO_WARNINGS /TC /W3 /WX /nologo /DWIN32 /D_WINDOWS /EHsc"
@@ -476,7 +518,7 @@ main(int argc, char* argv[]) {
             config.cc_flags = CL_CC_FLAGS " /O2 /Ob2 /MD";
             config.ld_flags = CL_LD_FLAGS " /INCREMENTAL:NO";
         } else {
-            config.cc_flags = CL_CC_FLAGS " /Od /Ob0 /Zi /MDd /DDEBUG";
+            config.cc_flags = CL_CC_FLAGS " /Od /Ob0 /Zi /Z7 /MDd /DDEBUG";
             config.ld_flags = CL_LD_FLAGS " /DEBUG";
         }
         config.ar_flags = "/nologo /WX";
@@ -801,7 +843,7 @@ process_build_file(const char* prefix_path) {
             if (strcmp("end_function()", line) == 0) {
                 config.creating_user_function = NULL;
             } else {
-                append_user_function(line, (unsigned int)line_len);
+                append_code_to_curr_user_func(line, (unsigned int)line_len);
             }
             continue;
         }
@@ -1635,7 +1677,7 @@ func_duplicate_target(char* text, unsigned int text_len) {
 }
 
 static bool
-append_user_function(char* text, unsigned int text_len) {
+append_code_to_curr_user_func(char* text, unsigned int text_len) {
     tb_user_function* f;
 
     if (config.creating_user_function == NULL) {
@@ -2315,17 +2357,100 @@ escape_quotes(char** cmd) {
     (*cmd) = out;
 }
 
+typedef struct tb_compile_ctx {
+    char** sources;
+    char* ccflags;
+    char* target_dir;
+    const char* work_dir;
+    FILE* compile_commands_file;
+
+    tb_target_info* target;
+    tb_mutex* mtx_state;
+
+    unsigned int next_src_idx;
+    unsigned int source_count;
+
+    bool error;
+} tb_compile_ctx;
+
+static void compile_sources(void* data) {
+    tb_compile_ctx* ctx = data;
+    char* cmd;
+    const char* source_name;
+    unsigned int src_idx;
+
+    while (!ctx->error) {
+        mutex_lock(ctx->mtx_state);
+        if (ctx->next_src_idx >= ctx->source_count) {
+            mutex_unlock(ctx->mtx_state);
+            return;
+        }
+        src_idx = ctx->next_src_idx;
+        ctx->next_src_idx += 1;
+        mutex_unlock(ctx->mtx_state);
+
+        source_name = filesystem_find_filename(ctx->sources[src_idx], true, NULL);
+
+        cmd = create_compile_obj_cmd(
+            ctx->ccflags, ctx->target->name, ctx->target_dir, ctx->sources[src_idx]);
+        if (cmd == NULL) {
+            ctx->error = true;
+            return;
+        }
+
+        mutex_lock(ctx->mtx_state);
+        printf(
+            "- [%s] [%u/%u] %s\n", ctx->target->name, src_idx + 1, ctx->source_count,
+            source_name);
+        if (config.verbose) {
+            printf("- [%s] %s\n", ctx->target->name, cmd);
+        }
+        mutex_unlock(ctx->mtx_state);
+
+        if (system_cmd(cmd) != 0) {
+            ctx->error = true;
+            mutex_lock(ctx->mtx_state);
+            printf(
+                "- [%s] compilation failed, full compilation command:\n%s\n",
+                ctx->target->name, cmd);
+            mutex_unlock(ctx->mtx_state);
+            return;
+        }
+
+        if (ctx->compile_commands_file != NULL) {
+            mutex_lock(ctx->mtx_state);
+
+            fwrite("    {\n", 1, 6, ctx->compile_commands_file);
+            fprintf(
+                ctx->compile_commands_file, "        \"directory\": \"%s\",\n", ctx->work_dir);
+            fprintf(
+                ctx->compile_commands_file, "        \"file\": \"%s\",\n",
+                ctx->sources[src_idx]);
+            escape_quotes(&cmd);
+            fprintf(ctx->compile_commands_file, "        \"command\": \"%s\"\n", cmd);
+            fwrite("    },\n", 1, 7, ctx->compile_commands_file);
+
+            mutex_unlock(ctx->mtx_state);
+        }
+
+        free(cmd);
+    }
+}
+
 static bool
 build_target(tb_target_info* target, const char* work_dir) {
+    tb_thread** threads = NULL;
     char* target_dir;
     char* ccflags;
     char* ldflags;
     char* objs = NULL;
     char** sources_to_recompile = NULL;
+    tb_compile_ctx compile_ctx;
     unsigned int target_dir_len;
     unsigned int ccflags_len, ldflags_len;
     unsigned int i;
     unsigned int source_count_to_recompile = 0;
+    unsigned int thread_count;
     bool ldflags_changed = false;
     bool dependency_was_changed = false;
     bool dependency_headers_changed = false;
@@ -2570,45 +2695,52 @@ build_target(tb_target_info* target, const char* work_dir) {
             free(path2);
             /* note: we will add [ line later when we combine all json files */
         }
-        for (i = 0; i < src_count; i++) {
-            char* cmd;
-            const char* source_name = filesystem_find_filename(sources[i], true, NULL);
 
-            cmd = create_compile_obj_cmd(ccflags, target->name, target_dir, sources[i]);
-            if (cmd == NULL) {
-                return false;
-            }
+        compile_ctx.ccflags = ccflags;
+        compile_ctx.target = target;
+        compile_ctx.target_dir = target_dir;
+        compile_ctx.work_dir = work_dir;
+        compile_ctx.compile_commands_file = compile_commands_file;
+        compile_ctx.mtx_state = mutex_create();
+        compile_ctx.sources = sources;
+        compile_ctx.next_src_idx = 0;
+        compile_ctx.source_count = src_count;
+        compile_ctx.error = false;
 
-            printf("- [%s] [%u/%u] %s\n", target->name, i + 1, src_count, source_name);
-            if (config.verbose) {
-                printf("- [%s] %s\n", target->name, cmd);
-            }
-            if (system_cmd(cmd) != 0) {
-                char* cache_file_path;
-
-                printf(
-                    "- [%s] compilation failed, full compilation command:\n%s\n", target->name,
-                    cmd);
-
-                /* kill cache to rebuild later */
-                cache_file_path = filesystem_append_path(
-                    target_dir, target_dir_len, CACHED_BUILD_CONFIG_FILE, 0, NULL);
-                filesystem_remove_file(cache_file_path);
-                free(cache_file_path);
-                return false;
-            }
-
-            if (compile_commands_file != NULL) {
-                fwrite("    {\n", 1, 6, compile_commands_file);
-                fprintf(compile_commands_file, "        \"directory\": \"%s\",\n", work_dir);
-                fprintf(compile_commands_file, "        \"file\": \"%s\",\n", sources[i]);
-                escape_quotes(&cmd);
-                fprintf(compile_commands_file, "        \"command\": \"%s\"\n", cmd);
-                fwrite("    },\n", 1, 7, compile_commands_file);
-            }
-
-            free(cmd);
+        thread_count = get_system_thread_count();
+        if (thread_count <= 1 || src_count <= 2) {
+            thread_count = 0;
+            compile_sources(&compile_ctx);
         }
+        else {
+            thread_count -= 1; /* will also do work in the main thread */
+            threads = malloc(sizeof(tb_thread*) * thread_count);
+            for (i = 0; i < thread_count; i++) {
+                threads[i] = thread_create(compile_sources, &compile_ctx);
+            }
+            compile_sources(&compile_ctx);
+        }
+
+        if (thread_count > 0) {
+            /* wait for threads to finish */
+            for (i = 0; i < thread_count; i++) {
+                thread_destroy(threads[i]);
+            }
+            free(threads);
+        }
+
+        if (compile_ctx.error) {
+            /* kill cache to rebuild later */
+            /*char* cache_file_path = filesystem_append_path(
+                target_dir, target_dir_len, CACHED_BUILD_CONFIG_FILE, 0, NULL);
+            filesystem_remove_file(cache_file_path);
+            free(cache_file_path);*/
+            mutex_destroy(compile_ctx.mtx_state);
+            return false;
+        }
+
+        mutex_destroy(compile_ctx.mtx_state);
+
         if (compile_commands_file != NULL) {
             fclose(compile_commands_file);
         }
@@ -3384,3 +3516,124 @@ snprintf(char* str, size_t size, const char* format, ...) {
 #endif
 
 #endif
+
+#if defined(WIN32)
+
+static tb_mutex*
+mutex_create(void) {
+    tb_mutex* mutex = malloc(sizeof(tb_mutex));
+    InitializeCriticalSection(&mutex->cs);
+    return mutex;
+}
+static void
+mutex_destroy(tb_mutex* mutex) {
+    DeleteCriticalSection(&mutex->cs);
+    free(mutex);
+}
+static void
+mutex_lock(tb_mutex* mutex) {
+    EnterCriticalSection(&mutex->cs);
+}
+static void
+mutex_unlock(tb_mutex* mutex) {
+    LeaveCriticalSection(&mutex->cs);
+}
+
+static unsigned int WINAPI
+thread_run(void* ptr) {
+    tb_thread* thread = ptr;
+    thread->run(thread->userdata);
+    return 0;
+}
+static tb_thread*
+thread_create(void (*run)(void* userdata), void* userdata) {
+    unsigned int thread_id; /* need to pass non-NULL thread ID even if not used */
+
+    tb_thread* thread = malloc(sizeof(tb_thread));
+
+    thread->run = run;
+    thread->userdata = userdata;
+
+    thread->h = (HANDLE)_beginthreadex(NULL, 0, thread_run, thread, 0, &thread_id);
+    if (thread->h == NULL) {
+        printf("- failed to create a new thread\n");
+        abort();
+    }
+
+    return thread;
+}
+static void
+thread_destroy(tb_thread* thread) {
+    WaitForSingleObject(thread->h, INFINITE);
+    CloseHandle(thread->h);
+    free(thread);
+}
+
+#elif defined(__linux__)
+
+static tb_mutex*
+mutex_create(void) {
+    tb_mutex* mutex = malloc(sizeof(tb_mutex));
+    pthread_mutex_init(&mutex->mtx, NULL);
+    return mutex;
+}
+static void
+mutex_destroy(tb_mutex* mutex) {
+    pthread_mutex_destroy(&mutex->mtx);
+    free(mutex);
+}
+static void
+mutex_lock(tb_mutex* mutex) {
+    pthread_mutex_lock(&mutex->mtx);
+}
+static void
+mutex_unlock(tb_mutex* mutex) {
+    pthread_mutex_unlock(&mutex->mtx);
+}
+
+static void*
+thread_run(void* ptr) {
+    tb_thread* thread = ptr;
+    thread->run(thread->userdata);
+    return NULL;
+}
+static tb_thread*
+thread_create(void (*run)(void* userdata), void* userdata) {
+    tb_thread* thread = malloc(sizeof(tb_thread));
+
+    thread->run = run;
+    thread->userdata = userdata;
+
+    if (pthread_create(&thread->t, NULL, thread_run, thread) != 0) {
+        printf("- failed to create a new thread\n");
+        abort();
+    }
+
+    return thread;
+}
+static void
+thread_destroy(tb_thread* thread) {
+    pthread_join(thread->t, NULL);
+    free(thread);
+}
+
+#else
+#error "unsupported OS"
+#endif
+
+static unsigned int get_system_thread_count(void) {
+#if defined(WIN32)
+    SYSTEM_INFO sysinfo;
+    ZeroMemory(&sysinfo, sizeof(sysinfo));
+    GetSystemInfo(&sysinfo);
+    return (unsigned int)sysinfo.dwNumberOfProcessors;
+#elif defined(__linux__)
+    long nprocs = sysconf(_SC_NPROCESSORS_ONLN);
+    if (nprocs < 1) {
+        return 1u;
+    }
+    return (unsigned int)nprocs;
+#else
+#error "unsupported OS"
+#endif
+}
