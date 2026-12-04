@@ -330,15 +330,20 @@ wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
                 case WM_SIZE: {
                     unsigned int width = (unsigned int)LOWORD(lparam);
                     unsigned int height = (unsigned int)HIWORD(lparam);
-#if !defined(HAVE_RAWINPUT)
                     te_win32_window* win32_window =
                         (te_win32_window*)prv_os_window_get_impl(os_window);
-
+#if !defined(HAVE_RAWINPUT)
                     win32_window->window_width = width;
                     win32_window->window_height = height;
 #endif
                     prv_os_window_on_size_changed(os_window, width, height);
                     callbacks->on_resized(os_window, width, height);
+
+                    if (win32_window->capture_mouse) {
+                        /* recapture in case window moved to another monitor (needs clip rect update) */
+                        win32_window_capture_mouse_cursor(os_window, false);
+                        win32_window_capture_mouse_cursor(os_window, true);
+                    }
                     break;
                 }
 #if defined(HAVE_XINPUT)
@@ -873,9 +878,6 @@ win32_window_is_vsync_enabled(struct te_os_window* os_window) {
 
 void
 win32_window_capture_mouse_cursor(te_os_window* os_window, bool capture) {
-#if defined(HAVE_RAWINPUT)
-    static POINT pos_before_lock;
-#endif
     te_win32_window* win32_window = prv_os_window_get_impl(os_window);
 
     /* note: don't check if capture is the same as we have,
@@ -885,17 +887,13 @@ win32_window_capture_mouse_cursor(te_os_window* os_window, bool capture) {
 
     if (capture) {
 #if defined(HAVE_RAWINPUT)
-        RECT cap_rect;
-        cap_rect.top = 0;
-        cap_rect.left = 0;
-        cap_rect.bottom = 1;
-        cap_rect.right = 1;
+        RECT client_rect;
 
-        GetCursorPos(&pos_before_lock);
+        GetClientRect(win32_window->hwnd, &client_rect);
+        MapWindowPoints(win32_window->hwnd, NULL, (POINT*)&client_rect, 2);
 
-        ClipCursor(&cap_rect);
+        ClipCursor(&client_rect);
 #else
-        SetCapture(win32_window->hwnd);
         win32_window->prev_cursor_x = win32_window->window_width / 2;
         win32_window->prev_cursor_y = win32_window->window_height / 2;
         win32_window_set_cursor_position(
@@ -904,14 +902,23 @@ win32_window_capture_mouse_cursor(te_os_window* os_window, bool capture) {
 
         ShowCursor(FALSE);
     } else {
-        ShowCursor(TRUE);
+        RECT client_rect;
 
 #if defined(HAVE_RAWINPUT)
         ClipCursor(NULL);
-        SetCursorPos(pos_before_lock.x, pos_before_lock.y);
 #else
         ReleaseCapture();
 #endif
+
+        /* show cursor in center */
+        GetClientRect(win32_window->hwnd, &client_rect);
+        MapWindowPoints(win32_window->hwnd, NULL, (POINT*)&client_rect, 2);
+
+        SetCursorPos(
+            client_rect.left + (client_rect.right - client_rect.left) / 2,
+            client_rect.top + (client_rect.bottom - client_rect.top) / 2);
+
+        ShowCursor(TRUE);
     }
 }
 
