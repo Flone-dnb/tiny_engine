@@ -27,6 +27,8 @@ add_sources(
     src/ui/file_dialog.h
     src/ui/scene_animation_editor.c
     src/ui/scene_animation_editor.h
+    src/ui/viewport_overlay.c
+    src/ui/viewport_overlay.h
 )
 
 add_private_includes(src)

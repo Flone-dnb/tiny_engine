@@ -11,10 +11,7 @@
 #include <game_manager.h>
 #include <io/log.h>
 #include <io/filesystem.h>
-#include <misc/memory_usage.h>
-#include <misc/wchar_funcs.h>
 #include <render/renderer.h>
-#include <widget/text_widget.h>
 #include <widget/widget.h>
 #include <window.h>
 #include <world.h>
@@ -25,12 +22,10 @@
 #include <game/scene_animation.h>
 #include <obj_picking.h>
 #include <gizmo.h>
+#include <bsp.h>
+#include <debug_console.h>
 
 #include <game.h>
-
-#define EDITOR_STATS_POS_OFFSET 0.01f
-#define EDITOR_SHORTCUTS_X_POS 0.01f
-#define EDITOR_SHORTCUTS_Y_POS 0.075f
 
 struct te_editor {
     /* not NULL if @ref game_world was loaded from a file (relative to the `res` directory) */
@@ -42,9 +37,7 @@ struct te_editor {
     /* always valid pointer, must be destroyed during the editor's destruction */
     te_editor_camera* editor_camera;
 
-    /* not NULL if @ref game_world is valid */
-    te_text_widget* game_world_stats_widget;
-    te_text_widget* shortcuts_widget;
+    /* NULL if not created */
     te_world* game_world;
 
     /* can be NULL */
@@ -55,9 +48,6 @@ struct te_editor {
 
     /* always valid */
     te_editor_ui* ui;
-
-    /* time (in seconds) since @ref game_world_stats_widget was updated */
-    float time_since_stats_update_sec;
 };
 
 te_editor*
@@ -66,15 +56,12 @@ editor_create(void) {
     editor->editor_camera = editor_camera_create();
     editor->game_manager = NULL;
     editor->ui = editor_ui_create(editor);
-    editor->game_world_stats_widget = NULL;
-    editor->shortcuts_widget = NULL;
     editor->game_world = NULL;
     editor->dialog_world = NULL;
     editor->file_dialog = NULL;
     editor->game_world_relative_path = NULL;
     editor->editor_world = NULL;
     editor->gizmo = NULL;
-    editor->time_since_stats_update_sec = 10.0f;
 
     return editor;
 }
@@ -117,8 +104,6 @@ destroy_game_world(te_editor* editor, te_game_manager* game_manager) {
     /* destroy world */
     game_manager_destroy_world(game_manager, editor->game_world);
     editor->game_world = NULL;
-    editor->game_world_stats_widget = NULL;
-    editor->shortcuts_widget = NULL;
 
     free(editor->game_world_relative_path);
     editor->game_world_relative_path = NULL;
@@ -157,8 +142,26 @@ editor_create_editor_world(te_editor* editor, struct te_game_manager* game_manag
     editor_ui_spawn(editor->ui, editor->editor_world);
 }
 
+#if defined(ENGINE_DEBUG_TOOLS)
+void
+debug_command_regenerate_bsp(te_game_manager* game_manager) {
+    unsigned int world_count, i;
+    te_world** worlds = game_manager_get_worlds(game_manager, &world_count);
+    for (i = 0; i < world_count; i++) {
+        if (strcmp(world_get_name(worlds[i]), "game") == 0) {
+            te_bsp* bsp = world_get_bsp(worlds[i]);
+            bsp_regenerate(bsp);
+            break;
+        }
+    }
+}
+#endif
+
 void
 editor_on_game_started(void* game_instance, te_game_manager* game_manager) {
+#if defined(ENGINE_DEBUG_TOOLS)
+    te_debug_console_command debug_command = {0};
+#endif
     te_editor* editor;
 
     game_register_custom_types();
@@ -169,6 +172,12 @@ editor_on_game_started(void* game_instance, te_game_manager* game_manager) {
     /* create worlds */
     editor_create_editor_world(editor, game_manager);
     editor_create_game_world(editor, NULL);
+
+#if defined(ENGINE_DEBUG_TOOLS)
+    debug_command.name = "regenerate_bsp";
+    debug_command.no_args = debug_command_regenerate_bsp;
+    debug_console_register_command(debug_command);
+#endif
 }
 
 void
@@ -221,65 +230,7 @@ editor_create_game_world(te_editor* editor, const char* relative_path_to_world) 
 
     editor_camera_spawn(editor->editor_camera, editor->game_world);
 
-    /* prepare and spawn stats widget */
-    {
-        wchar_t* stats_text;
-        unsigned int text_len;
-        te_vec2 tmp2;
-
-        editor->game_world_stats_widget = text_widget_create();
-
-        vec2_set(EDITOR_STATS_POS_OFFSET, EDITOR_STATS_POS_OFFSET, tmp2);
-        widget_set_relative_position(
-            text_widget_get_widget(editor->game_world_stats_widget), tmp2);
-
-        vec2_set(0.5f, 0.2f, tmp2);
-        widget_set_relative_size(
-            text_widget_get_widget(editor->game_world_stats_widget), tmp2);
-
-        widget_set_is_serialization_allowed(
-            text_widget_get_widget(editor->game_world_stats_widget), false);
-        text_widget_set_is_multiline(editor->game_world_stats_widget, true);
-        editor->time_since_stats_update_sec = 10.0f;
-
-        text_widget_set_text_height(editor->game_world_stats_widget, 0.025f);
-
-        stats_text = wchar_from_char("", &text_len);
-        text_widget_set_text_own(editor->game_world_stats_widget, stats_text, text_len);
-
-        world_spawn_widget(
-            editor->game_world, text_widget_get_widget(editor->game_world_stats_widget));
-    }
-
-    /* prepare and spawn shortcuts widget */
-    {
-        wchar_t* shortcuts_text;
-        unsigned int text_len;
-        te_vec2 tmp2;
-
-        editor->shortcuts_widget = text_widget_create();
-
-        vec2_set(EDITOR_SHORTCUTS_X_POS, EDITOR_SHORTCUTS_Y_POS, tmp2);
-        widget_set_relative_position(text_widget_get_widget(editor->shortcuts_widget), tmp2);
-
-        vec2_set(0.5f, 0.2f, tmp2);
-        widget_set_relative_size(text_widget_get_widget(editor->shortcuts_widget), tmp2);
-
-        widget_set_is_serialization_allowed(
-            text_widget_get_widget(editor->shortcuts_widget), false);
-        text_widget_set_is_multiline(editor->shortcuts_widget, true);
-
-        text_widget_set_text_height(editor->shortcuts_widget, 0.018f);
-
-        shortcuts_text = wchar_from_char(
-            "Ctrl+N - new world\nCtrl+S - save world\nCtrl+Shift+S - save world as\nTab - "
-            "toggle fullscreen",
-            &text_len);
-        text_widget_set_text_own(editor->shortcuts_widget, shortcuts_text, text_len);
-
-        world_spawn_widget(
-            editor->game_world, text_widget_get_widget(editor->shortcuts_widget));
-    }
+    editor_ui_on_game_world_created(editor->ui, editor->game_world);
 
     /* refresh world inspector */
     world_inspector_rebuild_list(
@@ -388,19 +339,9 @@ set_camera_editor_shape_visibility(te_world* world, bool is_visible) {
 static void
 show_ui(te_editor* editor) {
     te_scene_animation_editor* anim_editor;
-    te_vec2 tmp2;
-
-    /* show stats */
-    te_widget* widget = text_widget_get_widget(editor->game_world_stats_widget);
-    vec2_set(EDITOR_STATS_POS_OFFSET, EDITOR_STATS_POS_OFFSET, tmp2);
-    widget_set_relative_position(widget, tmp2);
-
-    /* show shortcuts */
-    widget = text_widget_get_widget(editor->shortcuts_widget);
-    vec2_set(EDITOR_SHORTCUTS_X_POS, EDITOR_SHORTCUTS_Y_POS, tmp2);
-    widget_set_relative_position(widget, tmp2);
 
     editor_ui_set_visibility(editor->ui, true);
+
     set_camera_editor_shape_visibility(editor->game_world, true);
 
     editor_camera_set_is_fullscreen(editor->editor_camera, false);
@@ -414,23 +355,12 @@ show_ui(te_editor* editor) {
 
 static void
 hide_ui(te_editor* editor) {
-    te_widget* widget;
     te_scene_animation_editor* anim_editor;
-    te_vec2 tmp2;
 
     editor_camera_set_is_fullscreen(editor->editor_camera, true);
 
-    /* hide stats */
-    widget = text_widget_get_widget(editor->game_world_stats_widget);
-    vec2_set(1.0f, 1.0f, tmp2);
-    widget_set_relative_position(widget, tmp2);
-
-    /* hide shortcuts */
-    widget = text_widget_get_widget(editor->shortcuts_widget);
-    vec2_set(1.0f, 1.0f, tmp2);
-    widget_set_relative_position(widget, tmp2);
-
     editor_ui_set_visibility(editor->ui, false);
+
     set_camera_editor_shape_visibility(editor->game_world, false);
 
     anim_editor =
@@ -441,9 +371,14 @@ hide_ui(te_editor* editor) {
 }
 
 void
-editor_set_gizmo(te_editor* editor, te_model* target) {
+editor_set_gizmo_target(te_editor* editor, struct te_game_object_info* target_info, void* target) {
     if (editor->game_world == NULL) {
         log_error(__FILE__, __LINE__, "expected the game world to be valid");
+        abort();
+    }
+
+    if (target == NULL || target_info == NULL) {
+        log_error(__FILE__, __LINE__, "invalid data specified");
         abort();
     }
 
@@ -452,8 +387,18 @@ editor_set_gizmo(te_editor* editor, te_model* target) {
         editor->gizmo = NULL;
     }
 
-    if (target != NULL) {
-        editor->gizmo = gizmo_create_in_world(editor->game_world, target);
+    editor->gizmo = gizmo_create_in_world(editor->game_world, target_info, target);
+}
+
+void editor_remove_gizmo(te_editor* editor) {
+    if (editor->game_world == NULL) {
+        log_error(__FILE__, __LINE__, "expected the game world to be valid");
+        abort();
+    }
+
+    if (editor->gizmo != NULL) {
+        gizmo_destroy_in_world_now(editor->gizmo, editor->game_world);
+        editor->gizmo = NULL;
     }
 }
 
@@ -501,59 +446,15 @@ editor_on_game_tick(void* game_instance, te_game_manager* game_manager, float de
     (void)game_manager;
 
     editor = game_instance;
+
+    editor_ui_tick(editor->ui, delta_time_sec);
+
     editor_camera_on_game_tick(editor->editor_camera, delta_time_sec);
 
     anim_editor =
         world_inspector_get_scene_animation_editor(editor_ui_get_world_inspector(editor->ui));
     if (anim_editor != NULL) {
         prv_scene_animation_editor_tick(anim_editor);
-    }
-
-    /* update stats */
-    editor->time_since_stats_update_sec += delta_time_sec;
-    if (editor->game_world_stats_widget != NULL
-        && editor->time_since_stats_update_sec >= 2.0f) {
-        char* src_text;
-        wchar_t* stats_text;
-        unsigned int text_len;
-        int len;
-
-        te_renderer* renderer = game_manager_get_renderer(game_manager);
-        const unsigned int vsync_enabled =
-            window_is_vsync_enabled(renderer_get_window(renderer));
-        const unsigned int fps = renderer_get_fps(renderer);
-        const unsigned int fps_limit = renderer_get_fps_limit(renderer);
-
-        const unsigned int process_mem =
-            (unsigned int)(memory_usage_get_process_used_memory() / 1024 / 1024);
-        const unsigned int total_used_mem =
-            (unsigned int)(memory_usage_get_total_used_memory() / 1024 / 1024);
-        const unsigned int total_mem =
-            (unsigned int)(memory_usage_get_total_memory() / 1024 / 1024);
-
-        const char* fmt = "FPS: %u (limit: %u, vsync: %u)\nRAM used (MB): %u (%u/%u)";
-#if defined(ENGINE_ASAN_ENABLED)
-        fmt = "FPS: %u (limit: %u, vsync: %u)\nRAM used (MB): %u (%u/%u) (ASan enabled)";
-#endif
-
-        editor->time_since_stats_update_sec = 0.0f;
-
-        len = snprintf(
-            NULL, 0, fmt, fps, fps_limit, vsync_enabled, process_mem, total_used_mem,
-            total_mem);
-        if (len < 0) {
-            log_error(__FILE__, __LINE__, "snprintf error");
-            abort();
-        }
-        src_text = malloc(sizeof(char) * (size_t)(len + 1));
-        snprintf(
-            src_text, (size_t)len + 1, fmt, fps, fps_limit, vsync_enabled, process_mem,
-            total_used_mem, total_mem);
-
-        stats_text = wchar_from_char(src_text, &text_len);
-        text_widget_set_text_own(editor->game_world_stats_widget, stats_text, text_len);
-
-        free(src_text);
     }
 }
 

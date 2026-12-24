@@ -1642,20 +1642,24 @@ void
 model_register_type(void) {
     te_type_info* info;
 
-    te_game_object_info* game_object_info = malloc(sizeof(te_game_object_info));
-    game_object_info->type_id = model_get_type_id();
-    game_object_info->type = TE_GOT_MODEL;
-    game_object_info->get_position = model_get_position;
-    game_object_info->set_position = model_set_position;
-    game_object_info->get_world = model_get_world;
-    game_object_info->get_name = model_get_name;
-    game_object_info->on_spawned = on_spawned;
-    game_object_info->on_despawned = on_despawned;
-    game_object_info->destroy = model_destroy;
+    te_game_object_info* goi = malloc(sizeof(te_game_object_info));
+    goi->type_id = model_get_type_id();
+    goi->type = TE_GOT_MODEL;
+    goi->set_position = model_set_position;
+    goi->get_position = model_get_position;
+    goi->set_rotation = model_set_rotation;
+    goi->get_rotation = model_get_rotation;
+    goi->set_scale = model_set_scale;
+    goi->get_scale = model_get_scale;
+    goi->get_world = model_get_world;
+    goi->get_name = model_get_name;
+    goi->on_spawned = on_spawned;
+    goi->on_despawned = on_despawned;
+    goi->destroy = model_destroy;
 
     info = type_info_create(
-        model_get_type_id(), model_create, model_destroy, type_spawn, type_despawn, NULL,
-        game_object_info, model_is_serialization_allowed);
+        model_get_type_id(), model_create, model_destroy, type_spawn, type_despawn, NULL, goi,
+        model_is_serialization_allowed);
     type_info_add_vec3_variable(info, "position", model_set_position, model_get_position);
     type_info_add_vec3_variable(info, "rotation", model_set_rotation, model_get_rotation);
     type_info_add_vec3_variable(info, "scale", model_set_scale, model_get_scale);

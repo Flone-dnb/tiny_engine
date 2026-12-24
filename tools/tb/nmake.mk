@@ -10,7 +10,7 @@ BUILD = release
 # build flags
 !if "$(BUILD)" == "debug"
 !MESSAGE - $(PROJECT_NAME): building in DEBUG mode
-CFLAGS = $(CFLAGS) /Od /Ob0 /Zi /MDd /DDEBUG
+CFLAGS = $(CFLAGS) /Od /Ob0 /Z7 /MDd /DDEBUG
 !else
 !MESSAGE - $(PROJECT_NAME): building in RELEASE mode
 CFLAGS = $(CFLAGS) /O2 /Ob2 /DNDEBUG /MD
@@ -24,5 +24,5 @@ CFLAGS = $(CFLAGS) /nologo /DWIN32 /D_WINDOWS /EHsc
 
 $(PROJECT_NAME): main.c
 	@if not exist build mkdir build
-	$(CC) $(CFLAGS) main.c /Fd"build\\vc.pdb" /Fo"build\\main.obj" /Fe"build\\$(PROJECT_NAME).exe"
+	$(CC) $(CFLAGS) main.c /Fo"build\\main.obj" /Fe"build\\$(PROJECT_NAME).exe"
 

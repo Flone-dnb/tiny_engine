@@ -2,10 +2,12 @@
 
 #include <stdlib.h>
 #include <world.h>
+#include <io/log.h>
 #include <ui/editor_theme.h>
 #include <ui/property_inspector.h>
 #include <ui/world_inspector.h>
 #include <ui/filesystem_view.h>
+#include <ui/viewport_overlay.h>
 #include <widget/rect_widget.h>
 #include <widget/widget.h>
 
@@ -15,7 +17,9 @@ struct te_editor_ui {
     te_world_inspector* world_inspector;
     te_property_inspector* property_inspector;
     te_filesystem_view* filesystem_view;
-    te_world* game_world;
+
+    /* NULL if not created */
+    te_viewport_overlay* viewport_overlay;
 
     /* NULL if not spawned yet. Background (parent) rectangles of left and right editor panels */
     te_rect_widget* left_rect;
@@ -30,6 +34,7 @@ editor_ui_create(struct te_editor* editor) {
     ui->property_inspector = property_inspector_create(ui);
     ui->world_inspector = world_inspector_create(editor, ui->property_inspector);
     ui->filesystem_view = filesystem_view_create(editor);
+    ui->viewport_overlay = NULL;
     ui->left_rect = NULL;
     ui->right_rect = NULL;
 
@@ -38,6 +43,11 @@ editor_ui_create(struct te_editor* editor) {
 
 void
 editor_ui_destroy(te_editor_ui* ui) {
+    if (ui->viewport_overlay != NULL) {
+        log_error(__FILE__, __LINE__, "expected overlay to be invalid");
+        abort();
+    }
+
     world_inspector_destroy(ui->world_inspector);
     property_inspector_destroy(ui->property_inspector);
     filesystem_view_destroy(ui->filesystem_view);
@@ -98,6 +108,10 @@ editor_ui_set_visibility(te_editor_ui* ui, bool is_visible) {
     te_widget* right_widget;
     te_vec2 tmp2;
 
+    if (ui->viewport_overlay != NULL) {
+        viewport_overlay_set_visibility(ui->viewport_overlay, is_visible);
+    }
+
     if (ui->left_rect == NULL) {
         return;
     }
@@ -137,8 +151,29 @@ editor_ui_refresh_filesystem_view(te_editor_ui* ui) {
     filesystem_view_refresh(ui->filesystem_view);
 }
 
+void editor_ui_on_game_world_created(te_editor_ui* ui, te_world* game_world) {
+    if (ui->viewport_overlay != NULL) {
+        log_error(__FILE__, __LINE__, "expected overlay to be invalid");
+        abort();
+    }
+
+    ui->viewport_overlay = viewport_overlay_create(game_world);
+}
+
 void
 editor_ui_reset(te_editor_ui* ui) {
     property_inspector_hide(ui->property_inspector);
     world_inspector_reset(ui->world_inspector);
+
+    if (ui->viewport_overlay != NULL) {
+        viewport_overlay_destroy(ui->viewport_overlay);
+        ui->viewport_overlay = NULL;
+    }
+}
+
+void
+editor_ui_tick(te_editor_ui* ui, float delta_time_sec) {
+    if (ui->viewport_overlay != NULL) {
+        viewport_overlay_tick(ui->viewport_overlay, delta_time_sec);
+    }
 }

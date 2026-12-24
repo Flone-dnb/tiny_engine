@@ -5,6 +5,7 @@
 #include <game/camera.h>
 #include <game/model.h>
 #include <game/particle_emitter.h>
+#include <game/collision.h>
 #include <misc/num_hashtable.h>
 #include <io/log.h>
 #include <io/config.h>
@@ -57,6 +58,7 @@ prv_type_database_init(void) {
     /* register engine types */
     model_register_type();
     camera_register_type();
+    collision_register_type();
     particle_emitter_register_type();
     button_widget_register_type();
     checkbox_widget_register_type();

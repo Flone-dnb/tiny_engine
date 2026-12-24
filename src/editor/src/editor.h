@@ -31,9 +31,9 @@ void editor_show_file_dialog(
 
 void editor_refresh_filesystem_view(te_editor* editor);
 
-/* Shows or hides gizmo around the specified model.
- * Specify NULL to hide the gizmo. */
-void editor_set_gizmo(te_editor* editor, struct te_model* target);
+/* Shows or hides gizmo around the specified target. */
+void editor_set_gizmo_target(te_editor* editor, struct te_game_object_info* target_info, void* target);
+void editor_remove_gizmo(te_editor* editor);
 
 /* Makes the editor camera to pilot the specified game camera. */
 void editor_pilot_camera(te_editor* editor, struct te_camera* camera);

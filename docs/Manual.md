@@ -14,12 +14,14 @@ The engine is single threaded for simplicity and because retro hardware (which t
 
 # Memory leak checks
 
-In debug builds the engine has memory leak checks enabled (thanks to CRT library on Windows and ASAN on Linux). Look for the output/debugger output tab of your IDE after running your project. If any leaks occurred it should print about them. You can test whether the memory leak checks are enabled or not by doing something like this:
+In debug builds the engine has memory leak checks enabled (ASAN+CRT library on Windows and ASAN on Linux). Look for the output/debugger output tab of your IDE after running your project. If any leaks occurred it should print about them. You can test whether the memory leak checks are enabled or not by doing something like this:
 ```C
 malloc(1);
 // not using `free`
 ```
 run your program that has this code and after your program is finished you should see a message about the memory leak in the output/debugger output tab of your IDE.
+
+On Windows to log ASAN output to a file use `set ASAN_OPTIONS=log_path=asan.txt` before running the application from the command line.
 
 # Naming
 

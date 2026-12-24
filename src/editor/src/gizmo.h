@@ -6,12 +6,13 @@ typedef struct te_gizmo te_gizmo;
 struct te_world;
 struct te_model;
 struct te_camera;
+struct te_game_object_info;
 
 enum te_gizmo_mode { TE_GM_MOVE, TE_GM_ROTATE, TE_GM_SCALE };
 
 /* Creates and spawns gizmo model in the specified world to control the specified target object.
  * Will be automatically destroyed when the model is despawned and destroyed. */
-te_gizmo* gizmo_create_in_world(struct te_world* world, struct te_model* target);
+te_gizmo* gizmo_create_in_world(struct te_world* world, struct te_game_object_info* target_info, void* target);
 
 /* Despawns and destroys the gizmo.
  * Although the gizmo will be automatically despawned and destroyed upon world destruction
@@ -32,7 +33,7 @@ void gizmo_end_grab(te_gizmo* gizmo);
 
 bool gizmo_is_grabbed(te_gizmo* gizmo);
 
-/* Moves the gizmo (and the controlled object) according to the specified mouse movement offset.
+/* Moves the gizmo (and the controlled object) according to the specified mouse movement offset relative to the camera.
  * Expects that the gizmo is grabbed. */
 void gizmo_move(te_gizmo* gizmo, struct te_camera* camera, float x_offset, float y_offset);
 

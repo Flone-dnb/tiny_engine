@@ -11,7 +11,7 @@ struct te_game_object_info;
 te_camera* camera_create(void);
 void camera_destroy(te_camera* camera);
 
-/* returns game object info */
+/* returns always valid pointer */
 struct te_game_object_info* camera_get_game_object_info(void);
 
 /* optionally you can set a name of the camera, the string will be copied

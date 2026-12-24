@@ -324,7 +324,7 @@ prv_debug_console_draw(float delta_time_sec) {
         unsigned int fps_limit;
         unsigned int vsync_enabled;
 
-        vec2_set(0.01f, 0.4f, screen_pos);
+        vec2_set(0.01f, 0.3f, screen_pos);
 
         renderer = game_manager_get_renderer(console.game_manager);
 
@@ -356,6 +356,11 @@ prv_debug_console_draw(float delta_time_sec) {
             prv_debug_console_draw_stat(
                 screen_pos, "%s: %.2f", "CPU time on tick callbacks (ms)",
                 stats->cpu_time_tick_callbacks_ms);
+
+            prv_debug_console_draw_stat(
+                screen_pos, "%s: %u", "BSP node count", stats->bsp_node_count);
+            prv_debug_console_draw_stat(
+                screen_pos, "%s: %u", "BSP max depth", stats->bsp_max_depth);
 
             prv_debug_console_draw_stat(
                 screen_pos, "%s: %u", "playing sounds",

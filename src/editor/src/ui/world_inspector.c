@@ -293,6 +293,10 @@ refresh_item_names(te_world_inspector* inspector) {
                 break;
             }
         }
+        if (text_to_display == NULL) {
+            log_error(__FILE__, __LINE__, "failed to get text to display");
+            abort();
+        }
 
         /* fix pos of the button (in case it was hidden previously or had other indentation) */
         {
@@ -436,7 +440,7 @@ rebuild_item_list_to_display_world_objects(te_world_inspector* inspector) {
     }
 
     property_inspector_hide(inspector->property_inspector);
-    editor_set_gizmo(inspector->editor, NULL);
+    editor_remove_gizmo(inspector->editor);
 
     free(inspector->item_list);
     inspector->item_list = NULL;
@@ -650,7 +654,7 @@ world_inspector_select_obj(
         if (target_info == NULL) {
             property_inspector_hide(inspector->property_inspector);
             refresh_button_highlight(inspector);
-            editor_set_gizmo(inspector->editor, NULL);
+            editor_remove_gizmo(inspector->editor);
             return;
         }
 
@@ -681,15 +685,15 @@ world_inspector_select_obj(
         }
 
         is_special = false;
-        if (!found) {
+        if (!found) { /* some objects (such as not serializable) are not displayed in the world inspector so it's fine */
             void* custom_ptr;
             unsigned int page_idx;
 
-            /* some objects (such as not serializable) are not displayed in the world inspector so it's fine
-         * check if the specified object is a special case (for example it's a camera's visualization model) */
+            /* check if the specified object is a special case (for example it's a camera's visualization model) */
             if (target_info->type != TE_GOT_MODEL) {
                 return;
             }
+            /* this is the actual game object */
             custom_ptr = model_get_custom_ptr(target_game_object);
             if (custom_ptr == NULL) {
                 return;
@@ -702,7 +706,6 @@ world_inspector_select_obj(
                         &((te_world_item_info*)inspector
                               ->item_list)[page_idx * inspector->item_buttons_count + i];
                     if (info->game_obj == custom_ptr) {
-                        /* selected camera visualization model, display camera properties */
                         target_info = info->game_object_info;
                         target_game_object = info->game_obj;
                         found = true;
@@ -719,9 +722,7 @@ world_inspector_select_obj(
             }
         }
 
-        if (target_info->type == TE_GOT_MODEL) {
-            editor_set_gizmo(inspector->editor, target_game_object);
-        }
+        editor_set_gizmo_target(inspector->editor, target_info, target_game_object);
 
         if (!is_special) {
             property_inspector_show(
@@ -797,7 +798,7 @@ on_top_button_clicked(te_button_widget* button) {
     te_world_inspector* inspector = widget_get_custom_ptr(button_widget_get_widget(button));
 
     property_inspector_hide(inspector->property_inspector);
-    editor_set_gizmo(inspector->editor, NULL);
+    editor_remove_gizmo(inspector->editor);
 
     if (inspector->state == TE_WIS_SHOW_WORLD_OBJECTS) {
         inspector->state = TE_WIS_CREATE_NEW_OBJECT;
@@ -859,7 +860,7 @@ on_button_list_item_clicked(te_button_widget* button) {
     unsigned int text_len;
 
     te_world_inspector* inspector = widget_get_custom_ptr(button_widget_get_widget(button));
-    editor_set_gizmo(inspector->editor, NULL);
+    editor_remove_gizmo(inspector->editor);
 
     switch (inspector->state) {
         case (TE_WIS_SHOW_WORLD_OBJECTS): {
@@ -877,9 +878,7 @@ on_button_list_item_clicked(te_button_widget* button) {
             if (selected_info->game_object_info != NULL) {
                 target_object = selected_info->game_obj;
                 target_type_id = selected_info->game_object_info->type_id;
-                if (selected_info->game_object_info->type == TE_GOT_MODEL) {
-                    editor_set_gizmo(inspector->editor, selected_info->game_obj);
-                }
+                editor_set_gizmo_target(inspector->editor, selected_info->game_object_info, selected_info->game_obj);
             } else {
                 if (selected_info->widget == NULL) {
                     log_error(__FILE__, __LINE__, "expected widget pointer to be valid");
@@ -1101,7 +1100,7 @@ on_button_list_item_right_clicked(te_button_widget* button) {
 
     te_world_inspector* inspector = widget_get_custom_ptr(button_widget_get_widget(button));
     property_inspector_hide(inspector->property_inspector);
-    editor_set_gizmo(inspector->editor, NULL);
+    editor_remove_gizmo(inspector->editor);
     refresh_button_highlight(inspector);
 
     button_index = widget_get_custom_value(button_widget_get_widget(button));
@@ -1173,7 +1172,7 @@ on_button_world_settings_clicked(te_button_widget* button) {
 
     property_inspector_hide(inspector->property_inspector);
     refresh_button_highlight(inspector);
-    editor_set_gizmo(inspector->editor, NULL);
+    editor_remove_gizmo(inspector->editor);
 
     light_params = renderer_get_light_params(
         game_manager_get_renderer(editor_get_game_manager(inspector->editor)));

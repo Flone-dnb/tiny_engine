@@ -57,6 +57,8 @@ typedef struct te_debug_stats {
 
     float cpu_time_tick_callbacks_ms;
 
+    unsigned int bsp_node_count;
+    unsigned int bsp_max_depth;
     unsigned int rendered_opaque_model_count;
     unsigned int rendered_transparent_model_count;
     unsigned int cpu_ahead_gpu_frame_count;

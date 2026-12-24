@@ -2,7 +2,7 @@
 
 #include <math/vec3.h>
 
-enum te_game_object_type { TE_GOT_CAMERA, TE_GOT_MODEL, TE_GOT_PARTICLE_EMITTER };
+enum te_game_object_type { TE_GOT_CAMERA, TE_GOT_MODEL, TE_GOT_PARTICLE_EMITTER, TE_GOT_COLLISION };
 
 struct te_world;
 
@@ -22,6 +22,14 @@ typedef struct te_game_object_info {
     /* NULL if not applicable */
     void (*get_position)(void* game_object, te_vec3 out);
     void (*set_position)(void* game_object, te_vec3 pos);
+
+    /* NULL if not applicable, rotation in degrees */
+    void (*get_rotation)(void* game_object, te_vec3 out);
+    void (*set_rotation)(void* game_object, te_vec3 rot);
+
+    /* NULL if not applicable */
+    void (*get_scale)(void* game_object, te_vec3 out);
+    void (*set_scale)(void* game_object, te_vec3 scale);
 
     /* called by world to notify game object */
     void (*on_spawned)(void* game_object, struct te_world* world);

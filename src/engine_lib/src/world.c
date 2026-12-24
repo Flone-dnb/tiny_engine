@@ -16,8 +16,10 @@
 #include <render/widget_renderer.h>
 #include <render/particle_renderer.h>
 #include <render/renderer.h>
+#include <debug_console.h>
 #include <sound_manager.h>
 #include <widget/widget.h>
+#include <bsp.h>
 #include <window.h>
 #if defined(ENGINE_DEBUG_TOOLS)
 #include <glad/gl.h>
@@ -75,6 +77,9 @@ struct te_world {
     /* may be NULL, item from array @ref interactable_widgets that currently hovered */
     te_widget* hovered_interactable_widget;
 
+    /* always valid */
+    te_bsp* bsp;
+
     /* world name, always valid */
     char* name;
 
@@ -95,6 +100,8 @@ struct te_world {
 
     /* `true` if the world is currently being destroyed */
     bool is_being_destroyed;
+
+    bool is_currently_adding_from_file;
     bool some_sounds_finished;
 
 #if defined(ENGINE_DEBUG_TOOLS)
@@ -130,6 +137,9 @@ prv_world_create(struct te_game_manager* game_manager, const char* name) {
     world->spawned_sound_count = 0;
 
     world->some_sounds_finished = false;
+    world->is_currently_adding_from_file = false;
+
+    world->bsp = bsp_create();
 
     world->interactable_widgets = NULL;
     world->hovered_interactable_widget = NULL;
@@ -226,6 +236,8 @@ prv_world_destroy(te_world* world) {
     widget_renderer_destroy(world->widget_renderer);
     particle_renderer_destroy(world->particle_renderer);
 
+    bsp_destroy(world->bsp);
+
 #if defined(ENGINE_DEBUG_TOOLS)
     if (is_gpu_timers_supported()) {
         glDeleteQueriesARB(1, &world->gl_query_draw_models);
@@ -256,6 +268,11 @@ world_get_scene_animation(te_world* world) {
 bool
 prv_world_is_being_destroyed(te_world* world) {
     return world->is_being_destroyed;
+}
+
+bool
+prv_world_is_currently_adding_objects(te_world* world) {
+    return world->is_currently_adding_from_file;
 }
 
 void
@@ -460,6 +477,16 @@ world_set_active_camera(te_world* world, te_camera* camera) {
 void
 prv_world_tick(te_world* world) {
     unsigned int i;
+#if defined(ENGINE_DEBUG_TOOLS)
+    te_debug_stats* debug_stats = prv_debug_console_get_stats();
+
+    /* use addition not assignment to count the total across all worlds */
+    debug_stats->bsp_node_count += bsp_get_node_count(world->bsp);
+
+    if (bsp_get_max_depth(world->bsp) > debug_stats->bsp_max_depth) {
+        debug_stats->bsp_max_depth = bsp_get_max_depth(world->bsp);
+    }
+#endif
 
     /* world handles "fire and forget" sounds and if they were stopped/paused (not finished) they should be destroyed */
     for (i = 0; i < world->spawned_sound_count; i++) {
@@ -556,6 +583,11 @@ world_play_fire_and_forget_sound_3d(
 
     sound_set_3d_position(sound, world_position);
     sound_play(sound, true);
+}
+
+te_bsp*
+world_get_bsp(te_world* world) {
+    return world->bsp;
 }
 
 static void
@@ -833,6 +865,8 @@ world_add_from_file_with_offset(
         section_idx += 1;
     }
 
+    world->is_currently_adding_from_file = true;
+
     /* load world objects */
     for (; section_idx < section_count;) {
         const char* id = config_section_get_name(config, section_idx);
@@ -917,6 +951,8 @@ world_add_from_file_with_offset(
 
         type_info->spawn(world, obj);
     }
+
+    world->is_currently_adding_from_file = false;
 
     config_destroy(config);
 }

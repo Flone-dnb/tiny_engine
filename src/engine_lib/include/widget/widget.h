@@ -73,7 +73,7 @@ void widget_get_screen_size(te_widget* widget, te_vec2 size);
 /* returns NULL if not spawned */
 struct te_world* widget_get_world(te_widget* widget);
 
-/* return `false` if this widget (and its child widgets) should not be serialized. `true` by default */
+/* `false` if this widget (and its child widgets) should not be serialized, `true` by default */
 void widget_set_is_serialization_allowed(te_widget* widget, bool allow);
 bool widget_is_serialization_allowed(te_widget* widget);
 

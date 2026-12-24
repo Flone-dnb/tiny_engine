@@ -23,6 +23,7 @@ add_sources(
     src/sound/os_audio_system.h
     src/sound/sound_constants.h
     src/world.c
+    src/bsp.c
     src/debug_console.c
     src/type_database.c
     src/window_system/os_window.h
@@ -60,6 +61,7 @@ add_sources(
     src/game/skeleton.c
     src/game/scene_animation.c
     src/game/particle_emitter.c
+    src/game/collision.c
     src/widget/widget.c
     src/widget/text_widget.c
     src/widget/rect_widget.c
@@ -106,12 +108,14 @@ add_sources(
     include/render/debug_drawer.h
     include/render/model_renderer.h
     include/world.h
+    include/bsp.h
     include/game/camera.h
     include/game/model.h
     include/game/game_object_info.h
     include/game/skeleton.h
     include/game/scene_animation.h
     include/game/particle_emitter.h
+    include/game/collision.h
     include/widget/widget.h
     include/widget/text_widget.h
     include/widget/rect_widget.h

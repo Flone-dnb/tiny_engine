@@ -17,7 +17,7 @@ struct te_camera {
     te_frustum_shape frustum;
 
     /* NULL if despawned, do not free/destroy this pointer */
-    struct te_world* world;
+    te_world* world;
 
     /* NULL if not attached */
     te_model* parent_model;
@@ -265,20 +265,24 @@ void
 camera_register_type(void) {
     te_type_info* info;
 
-    te_game_object_info* game_object_info = malloc(sizeof(te_game_object_info));
-    game_object_info->type_id = camera_get_type_id();
-    game_object_info->type = TE_GOT_CAMERA;
-    game_object_info->set_position = camera_set_position;
-    game_object_info->get_position = camera_get_position;
-    game_object_info->get_world = camera_get_world;
-    game_object_info->get_name = camera_get_name;
-    game_object_info->on_spawned = on_spawned;
-    game_object_info->on_despawned = on_despawned;
-    game_object_info->destroy = camera_destroy;
+    te_game_object_info* goi = malloc(sizeof(te_game_object_info));
+    goi->type_id = camera_get_type_id();
+    goi->type = TE_GOT_CAMERA;
+    goi->set_position = camera_set_position;
+    goi->get_position = camera_get_position;
+    goi->set_rotation = camera_set_rotation;
+    goi->get_rotation = camera_get_rotation;
+    goi->set_scale = NULL;
+    goi->get_scale = NULL;
+    goi->get_world = camera_get_world;
+    goi->get_name = camera_get_name;
+    goi->on_spawned = on_spawned;
+    goi->on_despawned = on_despawned;
+    goi->destroy = camera_destroy;
 
     info = type_info_create(
         camera_get_type_id(), camera_create, camera_destroy, type_spawn, type_despawn, NULL,
-        game_object_info, camera_is_serialization_allowed);
+        goi, camera_is_serialization_allowed);
 
     type_info_add_vec3_variable(info, "position", camera_set_position, camera_get_position);
     type_info_add_vec3_variable(info, "rotation", camera_set_rotation, camera_get_rotation);
@@ -672,7 +676,7 @@ camera_get_proj_mat(te_camera* camera) {
     return &camera->proj_mat;
 }
 
-struct te_world*
+te_world*
 camera_get_world(te_camera* camera) {
     return camera->world;
 }

@@ -17,6 +17,7 @@ struct te_camera;
 struct te_sound;
 struct te_model;
 struct te_scene_animation;
+struct te_bsp;
 
 /* returns world's name, always valid pointer
  * do not free/destroy returned pointer */
@@ -48,6 +49,10 @@ void world_set_active_camera(te_world* world, struct te_camera* camera);
 void world_play_fire_and_forget_sound_2d(te_world* world, struct te_sound* sound);
 void world_play_fire_and_forget_sound_3d(
     te_world* world, struct te_sound* sound, te_vec3 world_position);
+
+/* returns valid pointer to world's BSP that contains all currently spawned collision objects
+ * valid while the world is not destroyed */
+struct te_bsp* world_get_bsp(te_world* world);
 
 /* creates (or loads if path is not NULL) a new scene animation that will be saved next to the world file
  * (separately) when @ref world_save_to_file is called
@@ -116,6 +121,9 @@ void prv_world_tick(te_world* world);
 
 /* returns `true` if currently in @ref prv_world_destroy */
 bool prv_world_is_being_destroyed(te_world* world);
+
+/* returns `true` if the world is currently adding a bunch of objects from a file */
+bool prv_world_is_currently_adding_objects(te_world* world);
 
 /* called to possibly notify widgets */
 void prv_world_on_window_size_changed(te_world* world);

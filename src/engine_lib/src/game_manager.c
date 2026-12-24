@@ -327,6 +327,9 @@ void
 prv_game_manager_tick(te_game_manager* game_manager, float delta_time_sec) {
     te_camera* active_camera;
     unsigned int i;
+#if defined(ENGINE_DEBUG_TOOLS)
+    te_debug_stats* debug_stats = prv_debug_console_get_stats();
+#endif
 
     (void)delta_time_sec;
 
@@ -373,6 +376,12 @@ prv_game_manager_tick(te_game_manager* game_manager, float delta_time_sec) {
         prv_sound_manager_tick(game_manager->sound_manager, pos, forward, up);
     }
 
+#if defined(ENGINE_DEBUG_TOOLS)
+    /* reset before worlds add bsp info */
+    debug_stats->bsp_node_count = 0;
+    debug_stats->bsp_max_depth = 0;
+#endif
+
     /* tick worlds */
     for (i = 0; i < game_manager->world_count; i++) {
         prv_world_tick(game_manager->worlds[i]);
@@ -386,7 +395,6 @@ prv_game_manager_tick(te_game_manager* game_manager, float delta_time_sec) {
 
 #if defined(ENGINE_DEBUG_TOOLS)
         te_hft_t cpu_start_counter;
-        te_debug_stats* debug_stats = prv_debug_console_get_stats();
         debug_stats->cpu_time_tick_callbacks_ms = 0.0f;
         cpu_start_counter = high_freq_timer_now();
 #endif

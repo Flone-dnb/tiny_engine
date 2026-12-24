@@ -269,6 +269,7 @@ static void filesystem_ensure_dirs_exist(const char* file_path);
 static void filesystem_remove_file(const char* path);
 
 static int system_cmd(const char* cmd);
+static int system_cmd_mtx(const char* cmd, tb_mutex* opt_print_mtx);
 
 static bool process_build_file(const char* prefix_path);
 
@@ -518,7 +519,11 @@ main(int argc, char* argv[]) {
             config.cc_flags = CL_CC_FLAGS " /O2 /Ob2 /MD";
             config.ld_flags = CL_LD_FLAGS " /INCREMENTAL:NO";
         } else {
-            config.cc_flags = CL_CC_FLAGS " /Od /Ob0 /Zi /Z7 /MDd /DDEBUG";
+            if (!config.is_32bit) {
+                config.cc_flags = CL_CC_FLAGS " /Od /Ob0 /Z7 /MDd /DDEBUG /fsanitize=address";
+            }else{
+                config.cc_flags = CL_CC_FLAGS " /Od /Ob0 /Z7 /MDd /DDEBUG";
+            }
             config.ld_flags = CL_LD_FLAGS " /DEBUG";
         }
         config.ar_flags = "/nologo /WX";
@@ -2407,7 +2412,7 @@ static void compile_sources(void* data) {
         }
         mutex_unlock(ctx->mtx_state);
 
-        if (system_cmd(cmd) != 0) {
+        if (system_cmd_mtx(cmd, ctx->mtx_state) != 0) {
             ctx->error = true;
             mutex_lock(ctx->mtx_state);
             printf(
@@ -2876,6 +2881,11 @@ prefix_cmd(const char* prefix, char** cmd, size_t cmd_len) {
 
 static int
 system_cmd(const char* cmd) {
+    return system_cmd_mtx(cmd, NULL);
+}
+
+static int
+system_cmd_mtx(const char* cmd, tb_mutex* opt_print_mtx) {
 #if defined(WIN32)
     /* spawn a subprocess (instead of just calling `system`) because 2 reasons: */
     /* 1. cl.exe prints source file names if called using `system` */
@@ -2944,9 +2954,15 @@ system_cmd(const char* cmd) {
             }
         }
         if (err != 0) {
+            if (opt_print_mtx != NULL) {
+                mutex_lock(opt_print_mtx);
+            }
             printf("- failed to spawn a child process, error:\n");
             print_win32_last_error(err);
             printf("- used command:\n%s\n", cmd_copy);
+            if (opt_print_mtx != NULL) {
+                mutex_unlock(opt_print_mtx);
+            }
             CloseHandle(read_pipe);
             CloseHandle(write_pipe);
             free(cmd_copy);
@@ -2956,15 +2972,15 @@ system_cmd(const char* cmd) {
 
     CloseHandle(write_pipe);
 
+    /* need to collect output but not print it right away, only print of non 0 exit code */
     cmd_output_capacity = 1024 * 2;
     cmd_output = malloc(sizeof(char) * cmd_output_capacity);
     memset(cmd_output, 0, sizeof(char) * cmd_output_capacity);
-
     while (
         ReadFile(
-            read_pipe, cmd_output, cmd_output_capacity - cmd_output_len - 1, &bytes_read, NULL)
+               read_pipe, cmd_output + cmd_output_len,
+               cmd_output_capacity - cmd_output_len - 1, &bytes_read, NULL)
         && bytes_read > 0) {
-        cmd_output[bytes_read] = 0;
         cmd_output_len += bytes_read;
         if (cmd_output_capacity - cmd_output_len - 1 < 1024) {
             char* s;
@@ -2985,17 +3001,14 @@ system_cmd(const char* cmd) {
     CloseHandle(pi.hThread);
 
     if (exit_code != 0) {
-        unsigned int i = 0;
-        unsigned int start_idx = 0;
-        for (i; i < cmd_output_len; i++) {
-            if (cmd_output[i] == 0 || i + 1 == cmd_output_len) {
-                printf("%s\n", cmd_output + start_idx);
-                start_idx = i + 1;
-                if (i + 1 < cmd_output_len && cmd_output[i + 1] == 0) {
-                    break;
-                }
-            }
+        if (opt_print_mtx != NULL) {
+            mutex_lock(opt_print_mtx);
         }
+        printf(cmd_output);
+        if (opt_print_mtx != NULL) {
+            mutex_unlock(opt_print_mtx);
+        }
+
         free(cmd_output);
         free(cmd_copy);
         return (int)exit_code;

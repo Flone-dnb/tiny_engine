@@ -2,6 +2,7 @@
 
 #include <stdlib.h>
 #include <game/model.h>
+#include <game/game_object_info.h>
 #include <world.h>
 #include <game/camera.h>
 #include <math/math_funcs.h>
@@ -11,7 +12,8 @@ struct te_gizmo {
     te_model* model_y;
     te_model* model_z;
 
-    te_model* target;
+    te_game_object_info* target_info;
+    void* target;
 
     enum te_gizmo_mode mode;
 
@@ -46,15 +48,24 @@ create_gizmo_model(te_gizmo* gizmo, unsigned int axis_idx) {
 static void
 update_gizmo_rotation(te_gizmo* gizmo) {
     te_vec3 rot;
-    te_model* parent = model_get_parent(gizmo->target);
-    if (parent == NULL) {
-        if (gizmo->mode == TE_GM_ROTATE || gizmo->mode == TE_GM_SCALE) {
-            model_get_rotation(gizmo->target, rot);
+
+    if (gizmo->target_info->type == TE_GOT_MODEL) {
+        te_model* parent = model_get_parent(gizmo->target);
+        if (parent == NULL) {
+            if (gizmo->mode == TE_GM_ROTATE || gizmo->mode == TE_GM_SCALE) {
+                model_get_rotation(gizmo->target, rot);
+            } else {
+                vec3_zero(rot);
+            }
         } else {
-            vec3_zero(rot);
+            model_get_rotation(parent, rot);
         }
     } else {
-        model_get_rotation(parent, rot);
+        if (gizmo->target_info->get_rotation != NULL) {
+            gizmo->target_info->get_rotation(gizmo->target, rot);
+        } else{
+            vec3_zero(rot);
+        }
     }
 
     model_set_rotation(gizmo->model_x, rot);
@@ -74,7 +85,15 @@ spawn_gizmo_models(te_gizmo* gizmo, te_world* world) {
     world_spawn_game_object(world, gizmo->model_y, model_get_game_object_info());
     world_spawn_game_object(world, gizmo->model_z, model_get_game_object_info());
 
-    model_get_world_position(gizmo->target, target_pos);
+    if (gizmo->target_info->get_position == NULL) {
+        vec3_zero(target_pos);
+    } else {
+        if (gizmo->target_info->type == TE_GOT_MODEL) {
+            model_get_world_position(gizmo->target, target_pos);
+        } else {
+            gizmo->target_info->get_position(gizmo->target, target_pos);
+        }
+    }
 
     model_set_position(gizmo->model_x, target_pos);
     model_set_position(gizmo->model_y, target_pos);
@@ -100,7 +119,7 @@ spawn_gizmo_models(te_gizmo* gizmo, te_world* world) {
 }
 
 te_gizmo*
-gizmo_create_in_world(te_world* world, te_model* target) {
+gizmo_create_in_world(te_world* world, struct te_game_object_info* target_info, void* target) {
     te_gizmo* gizmo = malloc(sizeof(te_gizmo));
     gizmo->model_x = create_gizmo_model(gizmo, 0);
     gizmo->model_y = create_gizmo_model(gizmo, 1);
@@ -109,7 +128,9 @@ gizmo_create_in_world(te_world* world, te_model* target) {
     gizmo->grab_x = false;
     gizmo->grab_y = false;
     gizmo->grab_z = false;
+
     gizmo->target = target;
+    gizmo->target_info = target_info;
 
     spawn_gizmo_models(gizmo, world);
 
@@ -199,7 +220,7 @@ gizmo_move(te_gizmo* gizmo, te_camera* camera, float x_offset, float y_offset) {
     te_vec3 up;
     te_vec3 dir;
     te_vec3 gizmo_offset;
-    te_mat4* world_mat;
+    te_mat4 world_mat;
 
     y_offset *= -1.0f;
 
@@ -213,52 +234,94 @@ gizmo_move(te_gizmo* gizmo, te_camera* camera, float x_offset, float y_offset) {
     vec3_add(right, up, dir);
     vec3_normalize(dir);
 
-    world_mat = prv_model_get_world_mat_tmp(gizmo->target);
+    if (gizmo->target_info->type == TE_GOT_MODEL) {
+        te_mat4* mat = prv_model_get_world_mat_tmp(gizmo->target);
+        mat4_copy(*mat, world_mat);
+    } else {
+        te_vec3 position, rotation, scale;
+        te_mat4 mat1;
+        te_mat4 mat2;
+
+        if (gizmo->target_info->get_position != NULL) {
+            gizmo->target_info->get_position(gizmo->target, position);
+        } else {
+            vec3_zero(position);
+        }
+
+        if (gizmo->target_info->get_rotation != NULL) {
+            gizmo->target_info->get_rotation(gizmo->target, rotation);
+        } else {
+            vec3_zero(rotation);
+        }
+
+        if (gizmo->target_info->get_scale != NULL) {
+            gizmo->target_info->get_scale(gizmo->target, scale);
+        } else {
+            vec3_set(1.0f, 1.0f, 1.0f, scale);
+        }
+
+        math_make_rotation_mat(rotation, mat2);
+
+        mat4_identity(mat1);
+        mat4_set_scaling_part(mat1, scale);
+
+        /* scale, rotate */
+        mat4_mul(mat2, mat1, world_mat);
+
+        /* translate */
+        mat4_identity(mat1);
+        mat4_set_translation_part(mat1, position);
+        mat4_mul(mat1, world_mat, world_mat);
+    }
 
     vec3_zero(gizmo_offset);
     if (gizmo->grab_x) {
-        gizmo_offset[0] = vec3_dot(dir, (*world_mat)[0]);
+        gizmo_offset[0] = vec3_dot(dir, world_mat[0]);
     } else if (gizmo->grab_y) {
-        gizmo_offset[1] = vec3_dot(dir, (*world_mat)[1]);
+        gizmo_offset[1] = vec3_dot(dir, world_mat[1]);
     } else if (gizmo->grab_z) {
-        gizmo_offset[2] = vec3_dot(dir, (*world_mat)[2]);
+        gizmo_offset[2] = vec3_dot(dir, world_mat[2]);
     }
 
-    if (gizmo->mode == TE_GM_MOVE) {
+    if (gizmo->mode == TE_GM_MOVE && gizmo->target_info->set_position != NULL) {
         te_vec3 pos;
         te_vec3 target_pos;
 
         vec3_muls(gizmo_offset, 0.01f * math_abs(x_offset + y_offset), gizmo_offset);
 
-        model_get_position(gizmo->target, pos);
+        gizmo->target_info->get_position(gizmo->target, pos);
         vec3_add(pos, gizmo_offset, pos);
 
-        model_set_position(gizmo->target, pos);
+        gizmo->target_info->set_position(gizmo->target, pos);
 
-        model_get_world_position(gizmo->target, target_pos);
+        if (gizmo->target_info->type == TE_GOT_MODEL) {
+            model_get_world_position(gizmo->target, target_pos);
+        } else {
+            gizmo->target_info->get_position(gizmo->target, target_pos);
+        }
         model_set_position(gizmo->model_x, target_pos);
         model_set_position(gizmo->model_y, target_pos);
         model_set_position(gizmo->model_z, target_pos);
-    } else if (gizmo->mode == TE_GM_ROTATE) {
+    } else if (gizmo->mode == TE_GM_ROTATE && gizmo->target_info->set_rotation != NULL) {
         te_vec3 rot;
 
         vec3_muls(gizmo_offset, 0.5f * math_abs(x_offset + y_offset), gizmo_offset);
 
-        model_get_rotation(gizmo->target, rot);
+        gizmo->target_info->get_rotation(gizmo->target, rot);
         vec3_add(rot, gizmo_offset, rot);
 
-        model_set_rotation(gizmo->target, rot);
+        gizmo->target_info->set_rotation(gizmo->target, rot);
 
         update_gizmo_rotation(gizmo);
-    } else if (gizmo->mode == TE_GM_SCALE) {
+    } else if (gizmo->mode == TE_GM_SCALE && gizmo->target_info->set_scale != NULL) {
         te_vec3 scale;
 
         vec3_muls(gizmo_offset, 0.005f * math_abs(x_offset + y_offset), gizmo_offset);
 
-        model_get_scale(gizmo->target, scale);
+        gizmo->target_info->get_scale(gizmo->target, scale);
         vec3_add(scale, gizmo_offset, scale);
 
-        model_set_scale(gizmo->target, scale);
+        gizmo->target_info->set_scale(gizmo->target, scale);
     }
 }
 

@@ -517,20 +517,24 @@ void
 particle_emitter_register_type(void) {
     te_type_info* info;
 
-    te_game_object_info* game_object_info = malloc(sizeof(te_game_object_info));
-    game_object_info->type_id = particle_emitter_get_type_id();
-    game_object_info->type = TE_GOT_PARTICLE_EMITTER;
-    game_object_info->set_position = particle_emitter_set_position;
-    game_object_info->get_position = particle_emitter_get_position;
-    game_object_info->get_world = particle_emitter_get_world;
-    game_object_info->get_name = particle_emitter_get_name;
-    game_object_info->on_spawned = on_spawned;
-    game_object_info->on_despawned = on_despawned;
-    game_object_info->destroy = particle_emitter_destroy;
+    te_game_object_info* goi = malloc(sizeof(te_game_object_info));
+    goi->type_id = particle_emitter_get_type_id();
+    goi->type = TE_GOT_PARTICLE_EMITTER;
+    goi->set_position = particle_emitter_set_position;
+    goi->get_position = particle_emitter_get_position;
+    goi->set_rotation = NULL;
+    goi->get_rotation = NULL;
+    goi->set_scale = NULL;
+    goi->get_scale = NULL;
+    goi->get_world = particle_emitter_get_world;
+    goi->get_name = particle_emitter_get_name;
+    goi->on_spawned = on_spawned;
+    goi->on_despawned = on_despawned;
+    goi->destroy = particle_emitter_destroy;
 
     info = type_info_create(
         particle_emitter_get_type_id(), particle_emitter_create, particle_emitter_destroy,
-        type_spawn, type_despawn, NULL, game_object_info,
+        type_spawn, type_despawn, NULL, goi,
         particle_emitter_is_serialization_allowed);
 
     type_info_add_vec3_variable(
