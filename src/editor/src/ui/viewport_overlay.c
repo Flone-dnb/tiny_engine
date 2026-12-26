@@ -138,8 +138,7 @@ viewport_overlay_create(te_world* game_world) {
         editor_theme_get_button_color_pressed(color);
         button_widget_set_color_pressed(vo->button_toggle_collision, color);
 
-        button_widget_set_on_clicked(
-            vo->button_toggle_collision, on_button_toggle_collision);
+        button_widget_set_on_clicked(vo->button_toggle_collision, on_button_toggle_collision);
 
         /* button text */
         text_widget = text_widget_create();
@@ -260,7 +259,7 @@ viewport_overlay_tick(te_viewport_overlay* vo, float delta_time_sec) {
 
 static void
 on_button_toggle_collision(te_button_widget* button) {
-    te_viewport_overlay* vo;
+    te_viewport_overlay* vo = widget_get_custom_ptr(button_widget_get_widget(button));
     (void)vo;
-    // TODO
+    /* TODO */
 }

@@ -201,7 +201,7 @@ calc_world_mat(te_collision* collision, te_mat4 out_world) {
 
 static te_bsp_plane_info*
 score_next_child_node_plane(
-    te_bsp* bsp, te_bsp_collision_info* cinfo, te_bsp_plane_info* pinfo_all,
+    te_bsp_collision_info* cinfo, te_bsp_plane_info* pinfo_all,
     unsigned short parent_pinfo_idx, unsigned short* pinfo_count, bool behind) {
     te_plane_shape* parent_plane;
     te_bsp_plane_info* best_plane_info;
@@ -292,7 +292,7 @@ add_plane_to_bsp_recursive(
     (*pinfo_count) -= 1;
 
     /* add "behind plane" child nodes */
-    pinfo = score_next_child_node_plane(bsp, cinfo, pinfo_all, pinfo_idx, pinfo_count, true);
+    pinfo = score_next_child_node_plane(cinfo, pinfo_all, pinfo_idx, pinfo_count, true);
     /* if NULL means an empty child node (we don't store empty nodes) */
     if (pinfo != NULL) {
         add_plane_to_bsp_recursive(
@@ -309,7 +309,7 @@ add_plane_to_bsp_recursive(
             (*node_idx); /* reinit with changed number of "behind" child nodes */
     }
 
-    pinfo = score_next_child_node_plane(bsp, cinfo, pinfo_all, pinfo_idx, pinfo_count, false);
+    pinfo = score_next_child_node_plane(cinfo, pinfo_all, pinfo_idx, pinfo_count, false);
     if (pinfo != NULL) {
         add_plane_to_bsp_recursive(
             bsp, cinfo, pinfo_all,

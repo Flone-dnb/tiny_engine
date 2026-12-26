@@ -71,6 +71,7 @@ remove_collision_from_bsp(te_collision* collision) {
 
 static void
 update_collision_transform_in_bsp(te_collision* collision) {
+    (void)collision;
 #if defined(ENGINE_EDITOR)
     remove_collision_from_bsp(collision);
     add_collision_to_bsp(collision);
@@ -182,7 +183,8 @@ collision_get_type_id(void) {
     return "collision";
 }
 
-te_game_object_info* collision_get_game_object_info(void) {
+te_game_object_info*
+collision_get_game_object_info(void) {
     return type_database_get_type_info(collision_get_type_id())->game_object_info;
 }
 
@@ -209,18 +211,6 @@ create_editor_model(te_collision* collision) {
     model_set_position(collision->editor_model, collision->position);
     model_set_rotation(collision->editor_model, collision->rotation);
     model_set_scale(collision->editor_model, collision->scale);
-}
-
-static void
-destroy_editor_model(te_collision* collision) {
-    if (collision->editor_model == NULL || collision->world == NULL) {
-        return;
-    }
-
-    world_despawn_game_object(
-        collision->world, collision->editor_model, model_get_game_object_info());
-    model_destroy(collision->editor_model);
-    collision->editor_model = NULL;
 }
 #endif
 

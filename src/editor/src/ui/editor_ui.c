@@ -151,7 +151,8 @@ editor_ui_refresh_filesystem_view(te_editor_ui* ui) {
     filesystem_view_refresh(ui->filesystem_view);
 }
 
-void editor_ui_on_game_world_created(te_editor_ui* ui, te_world* game_world) {
+void
+editor_ui_on_game_world_created(te_editor_ui* ui, te_world* game_world) {
     if (ui->viewport_overlay != NULL) {
         log_error(__FILE__, __LINE__, "expected overlay to be invalid");
         abort();
